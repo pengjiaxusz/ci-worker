@@ -128,9 +128,21 @@ jobs:
         with:
           path: worker
           sparse-checkout: scripts
+      - name: Check GitHub App credentials
+        id: app_check
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.TARGET_APP_ID }}
+          APP_KEY: ${{ secrets.TARGET_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Mint GitHub App installation token (isolated 5,000+/h quota)
         id: app_token
-        if: ${{ secrets.TARGET_APP_ID != '' && secrets.TARGET_APP_PRIVATE_KEY != '' }}
+        if: steps.app_check.outputs.enabled == 'true'
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.TARGET_APP_ID }}
@@ -254,9 +266,21 @@ jobs:
         with:
           path: worker
           sparse-checkout: scripts
+      - name: Check GitHub App credentials
+        id: app_check
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.TARGET_APP_ID }}
+          APP_KEY: ${{ secrets.TARGET_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Mint GitHub App installation token (isolated 5,000+/h quota)
         id: app_token
-        if: ${{ secrets.TARGET_APP_ID != '' && secrets.TARGET_APP_PRIVATE_KEY != '' }}
+        if: steps.app_check.outputs.enabled == 'true'
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.TARGET_APP_ID }}
@@ -371,9 +395,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Check GitHub App credentials
+        id: app_check
+        shell: bash
+        env:
+          APP_ID: ${{ secrets.TARGET_APP_ID }}
+          APP_KEY: ${{ secrets.TARGET_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Mint GitHub App installation token (isolated 5,000+/h quota)
         id: app_token
-        if: ${{ secrets.TARGET_APP_ID != '' && secrets.TARGET_APP_PRIVATE_KEY != '' }}
+        if: steps.app_check.outputs.enabled == 'true'
         uses: actions/create-github-app-token@v2
         with:
           app-id: ${{ secrets.TARGET_APP_ID }}
