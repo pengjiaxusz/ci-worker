@@ -215,7 +215,7 @@ class TestApiQuotaOptimizations(unittest.TestCase):
                             "databaseId": 101,
                             "isDraft": True,
                             "tagName": "ci-live-sessions",
-                            "releaseAssets": {"nodes": [{"id": "RA_1", "databaseId": 1, "name": "resp-1-a.json", "url": "https://example.com/a"}]},
+                            "releaseAssets": {"nodes": [{"id": "RA_1", "name": "resp-1-a.json", "url": "https://example.com/a"}]},
                         },
                     }
                 }
@@ -230,7 +230,7 @@ class TestApiQuotaOptimizations(unittest.TestCase):
                                     "databaseId": 101,
                                     "isDraft": True,
                                     "tagName": "ci-live-sessions",
-                                    "releaseAssets": {"nodes": [{"id": "RA_1", "databaseId": 1, "name": "session-1.json", "url": "https://example.com/s1", "updatedAt": "2026-12-13T00:00:00Z"}]},
+                                    "releaseAssets": {"nodes": [{"id": "RA_1", "name": "session-1.json", "url": "https://example.com/s1", "updatedAt": "2026-12-13T00:00:00Z"}]},
                                 }
                             ]
                         }
@@ -269,14 +269,14 @@ class TestApiQuotaOptimizations(unittest.TestCase):
                             "databaseId": 1,
                             "isDraft": True,
                             "tagName": "ci-live-sessions",
-                            "releaseAssets": {"nodes": [{"id": "RA_A", "databaseId": 11, "name": "session-100.json", "url": "https://example.com/100", "updatedAt": "2026-12-13T01:00:00Z"}]},
+                            "releaseAssets": {"nodes": [{"id": "RA_A", "name": "session-100.json", "url": "https://example.com/100", "updatedAt": "2026-12-13T01:00:00Z"}]},
                         },
                         {
                             "id": "RE_B",
                             "databaseId": 2,
                             "isDraft": True,
                             "tagName": "ci-live-sessions",
-                            "releaseAssets": {"nodes": [{"id": "RA_B", "databaseId": 22, "name": "session-200.json", "url": "https://example.com/200", "updatedAt": "2026-12-13T01:00:00Z"}]},
+                            "releaseAssets": {"nodes": [{"id": "RA_B", "name": "session-200.json", "url": "https://example.com/200", "updatedAt": "2026-12-13T01:00:00Z"}]},
                         },
                         {
                             "id": "RE_C",
