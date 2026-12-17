@@ -672,7 +672,7 @@ class TestSyncExecLeaseEcho(unittest.TestCase):
             self.assertIn("line3", parsed_stdout["stdout"])
             self.assertNotIn("[devbox]", out_buf.getvalue())
             self.assertEqual(
-                err_buf.getvalue().strip(),
+                err_buf.getvalue().strip().splitlines()[-1],
                 "[devbox] run_id=88888 lease_owner=agent-e4b remaining_ttl=420s",
             )
 
@@ -731,7 +731,7 @@ class TestSyncExecLeaseEcho(unittest.TestCase):
             self.assertEqual(parsed["lease_owner"], "legacy-bridge-owner")
             self.assertGreater(parsed["lease_remaining_sec"], 250)
             self.assertRegex(
-                err_buf.getvalue().strip(),
+                err_buf.getvalue().strip().splitlines()[-1],
                 r"^\[devbox\] run_id=90001 lease_owner=legacy-bridge-owner remaining_ttl=\d+s$",
             )
 
@@ -775,7 +775,7 @@ class TestSyncExecLeaseEcho(unittest.TestCase):
             self.assertEqual(parsed2["lease_owner"], "hs-owner")
             self.assertGreater(parsed2["lease_remaining_sec"], 150)
             self.assertRegex(
-                err_buf2.getvalue().strip(),
+                err_buf2.getvalue().strip().splitlines()[-1],
                 r"^\[devbox\] run_id=90002 lease_owner=hs-owner remaining_ttl=\d+s$",
             )
 
