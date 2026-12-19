@@ -1051,7 +1051,7 @@ class TestCargoLockDriftGuard(unittest.TestCase):
             updated = original + 'dependencies = ["unbound-input"]\n'
             lock_file.write_text(original, encoding="utf-8")
             subprocess.run(["git", "-C", local_ws, "add", "Cargo.lock"], check=True, capture_output=True)
-            subprocess.run(["git", "-C", local_ws, "commit", "-m", "add Cargo.lock"], check=True, capture_output=True)
+            subprocess.run(["git", "-C", local_ws, "-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-m", "add Cargo.lock"], check=True, capture_output=True)
 
             diff_b64 = bridge._build_cargo_lock_diff_gz_b64(original.encode("utf-8"), updated.encode("utf-8"))
             self.assertIsNotNone(diff_b64)
