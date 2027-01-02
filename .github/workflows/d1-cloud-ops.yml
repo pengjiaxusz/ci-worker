@@ -14,6 +14,7 @@ on:
           - sync_rest_secret
           - audit_quota
           - rotate_core_primary
+          - set_preferred_core
       source_slot:
         description: "核心数据导出源槽位（1~10，默认 1 = acc1-core）"
         required: false
@@ -382,7 +383,25 @@ jobs:
                   except Exception as e:
                       print(f"  -> Skipped Slot {target['slot']:2d} ({target['id']:10s}): {str(e)[:140]}", flush=True)
 
-              print(f"Healthy core account priority order ({len(healthy_account_ids)}): {healthy_account_ids}", flush=True)
+              set_preferred_core(healthy_account_ids)
+
+          def set_preferred_core(healthy_account_ids=None):
+              if not healthy_account_ids:
+                  source = next((s for s in SHARDS if s["slot"] == SOURCE_SLOT), None)
+                  if not source:
+                      raise RuntimeError(f"Invalid source_slot: {SOURCE_SLOT}")
+                  ordered = [source] + [s for s in SHARDS if s["slot"] != source["slot"]]
+                  healthy_account_ids = []
+                  for s in ordered:
+                      try:
+                          d1_query(s, "SELECT 1 AS ok")
+                          if s["slot"] == 1 and SOURCE_SLOT != 1:
+                              continue
+                          healthy_account_ids.append(s["account_id"])
+                      except Exception:
+                          continue
+              pref_val = ",".join(healthy_account_ids)
+              print(f"Setting D1_PREFERRED_CORE_SHARD_ID={pref_val} on Pages project '{PROJECT_NAME}'", flush=True)
               for acct_id, auths in creds_by_account.items():
                   for auth in auths:
                       url = f"https://api.cloudflare.com/client/v4/accounts/{acct_id}/pages/projects/{PROJECT_NAME}"
@@ -391,35 +410,13 @@ jobs:
                           with urllib.request.urlopen(req, timeout=20) as resp:
                               if resp.status != 200:
                                   continue
-                              proj = json.loads(resp.read().decode("utf-8", errors="replace")).get("result") or {}
-                              env_vars = (proj.get("deployment_configs") or {}).get("production", {}).get("env_vars") or {}
-                              raw_cfg = (env_vars.get("D1_SHARD_CONFIG_JSON") or {}).get("value")
-                              if not raw_cfg:
-                                  print("D1_SHARD_CONFIG_JSON has no plain_text value; skipping Pages PATCH.", flush=True)
-                                  return
-                              cfg = json.loads(raw_cfg)
-                              shards = cfg.get("shards") or []
-                              core_shards = [sh for sh in shards if sh.get("role") == "core"]
-                              other_shards = [sh for sh in shards if sh.get("role") != "core"]
-                              rank_map = {aid: idx for idx, aid in enumerate(healthy_account_ids)}
-                              def core_sort_key(sh):
-                                  ak = str(sh.get("accountKey") or "")
-                                  aid = ak[3:] if ak.startswith("cf:") else ""
-                                  if aid in rank_map:
-                                      return (0, rank_map[aid])
-                                  return (1, int(sh.get("shardIndex", 99)))
-                              core_shards.sort(key=core_sort_key)
-                              for idx, sh in enumerate(core_shards):
-                                  sh["shardIndex"] = idx
-                              cfg["shards"] = core_shards + other_shards
-                              new_raw = json.dumps(cfg, separators=(",", ":"))
                               patch_body = json.dumps({
                                   "deployment_configs": {
                                       "production": {
                                           "env_vars": {
-                                              "D1_SHARD_CONFIG_JSON": {
+                                              "D1_PREFERRED_CORE_SHARD_ID": {
                                                   "type": "plain_text",
-                                                  "value": new_raw,
+                                                  "value": pref_val,
                                               }
                                           }
                                       }
@@ -427,11 +424,11 @@ jobs:
                               }).encode("utf-8")
                               patch_req = urllib.request.Request(url, data=patch_body, headers=make_headers(auth), method="PATCH")
                               with urllib.request.urlopen(patch_req, timeout=20) as presp:
-                                  print(f"PATCH D1_SHARD_CONFIG_JSON status={presp.status}; new core order={[s.get('id') for s in core_shards]}", flush=True)
+                                  print(f"PATCH D1_PREFERRED_CORE_SHARD_ID status={presp.status}", flush=True)
                                   return
-                      except Exception as e:
+                      except Exception:
                           continue
-              raise RuntimeError(f"Could not update D1_SHARD_CONFIG_JSON on Pages project '{PROJECT_NAME}'.")
+              raise RuntimeError(f"Could not set D1_PREFERRED_CORE_SHARD_ID on Pages project '{PROJECT_NAME}'.")
 
           if ACTION == "audit_quota":
               audit_all()
@@ -443,6 +440,8 @@ jobs:
           elif ACTION == "rotate_core_primary":
               rotate_core_primary()
               audit_all()
+          elif ACTION == "set_preferred_core":
+              set_preferred_core()
           elif ACTION == "all":
               migrate_core()
               sync_rest_secret()
