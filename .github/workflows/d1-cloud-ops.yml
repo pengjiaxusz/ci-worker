@@ -13,6 +13,7 @@ on:
           - migrate_core
           - sync_rest_secret
           - audit_quota
+          - rotate_core_primary
       source_slot:
         description: "核心数据导出源槽位（1~10，默认 1 = acc1-core）"
         required: false
@@ -346,6 +347,92 @@ jobs:
                           continue
               raise RuntimeError(f"Could not inject CF_D1_REST_ACCOUNTS_JSON into Pages project '{PROJECT_NAME}'.")
 
+          def rotate_core_primary():
+              import time
+              source = next((s for s in SHARDS if s["slot"] == SOURCE_SLOT), None)
+              if not source:
+                  raise RuntimeError(f"Invalid source_slot: {SOURCE_SLOT}")
+              print(f"=== Rotating core primary to Slot {source['slot']} ({source['id']}) & syncing standbys ===", flush=True)
+              accounts = d1_query(source, "SELECT * FROM accounts")
+              settings = d1_query(source, "SELECT * FROM app_settings")
+              sessions = d1_query(source, "SELECT * FROM agent_sessions WHERE closed_at IS NULL")
+              active_ids = {r["id"] for r in sessions if r.get("id")}
+              now_ms = int(time.time() * 1000)
+              print(f"Source {source['id']}: accounts={len(accounts)}, app_settings={len(settings)}, active_sessions={len(sessions)}", flush=True)
+              healthy_account_ids = [source["account_id"]]
+              for target in SHARDS:
+                  if target["slot"] == source["slot"]:
+                      continue
+                  try:
+                      for ddl in CORE_SCHEMA:
+                          d1_query(target, ddl)
+                      upsert_rows(target, "accounts", accounts)
+                      upsert_rows(target, "app_settings", settings)
+                      upsert_rows(target, "agent_sessions", sessions)
+                      target_active = d1_query(target, "SELECT id FROM agent_sessions WHERE closed_at IS NULL")
+                      stale_ids = [r["id"] for r in target_active if r.get("id") and r["id"] not in active_ids]
+                      for sid in stale_ids:
+                          d1_query(
+                              target,
+                              "UPDATE agent_sessions SET closed_at = ?, close_reason = 'primary_sync_closed', updated_at = ? WHERE id = ? AND closed_at IS NULL",
+                              [now_ms, now_ms, sid],
+                          )
+                      healthy_account_ids.append(target["account_id"])
+                      print(f"  -> Synced & pruned Slot {target['slot']:2d} ({target['id']:10s}): pruned={len(stale_ids)}", flush=True)
+                  except Exception as e:
+                      print(f"  -> Skipped Slot {target['slot']:2d} ({target['id']:10s}): {str(e)[:140]}", flush=True)
+
+              print(f"Healthy core account priority order ({len(healthy_account_ids)}): {healthy_account_ids}", flush=True)
+              for acct_id, auths in creds_by_account.items():
+                  for auth in auths:
+                      url = f"https://api.cloudflare.com/client/v4/accounts/{acct_id}/pages/projects/{PROJECT_NAME}"
+                      req = urllib.request.Request(url, headers=make_headers(auth), method="GET")
+                      try:
+                          with urllib.request.urlopen(req, timeout=20) as resp:
+                              if resp.status != 200:
+                                  continue
+                              proj = json.loads(resp.read().decode("utf-8", errors="replace")).get("result") or {}
+                              env_vars = (proj.get("deployment_configs") or {}).get("production", {}).get("env_vars") or {}
+                              raw_cfg = (env_vars.get("D1_SHARD_CONFIG_JSON") or {}).get("value")
+                              if not raw_cfg:
+                                  print("D1_SHARD_CONFIG_JSON has no plain_text value; skipping Pages PATCH.", flush=True)
+                                  return
+                              cfg = json.loads(raw_cfg)
+                              shards = cfg.get("shards") or []
+                              core_shards = [sh for sh in shards if sh.get("role") == "core"]
+                              other_shards = [sh for sh in shards if sh.get("role") != "core"]
+                              rank_map = {aid: idx for idx, aid in enumerate(healthy_account_ids)}
+                              def core_sort_key(sh):
+                                  ak = str(sh.get("accountKey") or "")
+                                  aid = ak[3:] if ak.startswith("cf:") else ""
+                                  if aid in rank_map:
+                                      return (0, rank_map[aid])
+                                  return (1, int(sh.get("shardIndex", 99)))
+                              core_shards.sort(key=core_sort_key)
+                              for idx, sh in enumerate(core_shards):
+                                  sh["shardIndex"] = idx
+                              cfg["shards"] = core_shards + other_shards
+                              new_raw = json.dumps(cfg, separators=(",", ":"))
+                              patch_body = json.dumps({
+                                  "deployment_configs": {
+                                      "production": {
+                                          "env_vars": {
+                                              "D1_SHARD_CONFIG_JSON": {
+                                                  "type": "plain_text",
+                                                  "value": new_raw,
+                                              }
+                                          }
+                                      }
+                                  }
+                              }).encode("utf-8")
+                              patch_req = urllib.request.Request(url, data=patch_body, headers=make_headers(auth), method="PATCH")
+                              with urllib.request.urlopen(patch_req, timeout=20) as presp:
+                                  print(f"PATCH D1_SHARD_CONFIG_JSON status={presp.status}; new core order={[s.get('id') for s in core_shards]}", flush=True)
+                                  return
+                      except Exception as e:
+                          continue
+              raise RuntimeError(f"Could not update D1_SHARD_CONFIG_JSON on Pages project '{PROJECT_NAME}'.")
+
           if ACTION == "audit_quota":
               audit_all()
           elif ACTION == "migrate_core":
@@ -353,6 +440,9 @@ jobs:
               audit_all()
           elif ACTION == "sync_rest_secret":
               sync_rest_secret()
+          elif ACTION == "rotate_core_primary":
+              rotate_core_primary()
+              audit_all()
           elif ACTION == "all":
               migrate_core()
               sync_rest_secret()
